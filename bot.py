@@ -4,8 +4,9 @@ import requests
 from bs4 import BeautifulSoup
 import time
 
-DISCORD_TOKEN = "MTQ5MTg4NDExNDQwMjYxMTM3MA.GaQktX.zffCwPO5RpcTGJCaS5j87tEUBwxN2awyaf6a1w"
-CHANNEL_ID = 1492178227060281595
+import os
+DISCORD_TOKEN = os.environ.get("DISCORD_TOKEN")
+CHANNEL_ID = int(os.environ.get("CHANNEL_ID"))
 
 KEYWORDS = [
     "nintendo 3ds",
