@@ -230,11 +230,26 @@ async def manda_notifica(canale, offerta):
     embed.set_footer(text=f"DealsBot • {time.strftime('%d/%m/%Y %H:%M')}")
     await canale.send(embed=embed)
 
-async def monitor_offerte():
+async def monitor():
     await client.wait_until_ready()
     canale = client.get_channel(CHANNEL_ID)
-    print(f"✅ Bot avviato! Canale: {canale}")
-    await canale.send("🤖 **DealsBot v3 attivo!** Monitoraggio su Vinted + Subito.it + eBay • Ogni 3 minuti")
+    await canale.send("Bot avviato! Faccio test eBay...")
+    test = cerca_ebay("nintendo 3ds")
+    await canale.send(f"Test eBay: trovati {len(test)} risultati")
+    while not client.is_closed():
+        tutte = []
+        for keyword in KEYWORDS:
+            tutte += cerca_ebay(keyword)
+            await asyncio.sleep(1)
+        nuove = 0
+        for offerta in tutte:
+            if offerta["id"] not in offerte_viste:
+                offerte_viste.add(offerta["id"])
+                nuove += 1
+                await manda_notifica(canale, offerta)
+                await asyncio.sleep(1)
+        print(f"[{time.strftime('%H:%M:%S')}] {nuove} nuove offerte trovate.")
+        await asyncio.sleep(INTERVALLO)
 
     while not client.is_closed():
         tutte_offerte = []
