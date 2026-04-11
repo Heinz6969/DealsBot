@@ -102,6 +102,11 @@ async def monitor_offerte():
 @client.event
 async def on_ready():
     print(f"Bot connesso come {client.user}")
+    print(f"Canali disponibili:")
+    for guild in client.guilds:
+        print(f"Server: {guild.name}")
+        for channel in guild.channels:
+            print(f"  - {channel.name}: {channel.id}")
     client.loop.create_task(monitor_offerte())
 
 client.run(DISCORD_TOKEN)
