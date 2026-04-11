@@ -1,4 +1,4 @@
- import discord
+import discord
 import asyncio
 import requests
 import time
@@ -88,7 +88,7 @@ async def manda_notifica(canale, offerta):
 async def monitor():
     await client.wait_until_ready()
     canale = client.get_channel(CHANNEL_ID)
-    await canale.send(f"✅ Bot attivo! Canale trovato: {canale.name}")
+    await canale.send("✅ Bot attivo! Cerco Nintendo e Pokemon sotto 100 euro...")
     test = cerca_ebay("nintendo 3ds")
     await canale.send(f"Test eBay: trovati {len(test)} risultati")
     while not client.is_closed():
