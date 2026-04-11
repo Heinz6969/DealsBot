@@ -5,11 +5,11 @@ from bs4 import BeautifulSoup
 import time
 import os
 
-DISCORD_TOKEN = os.environ.get("DISCORD_TOKEN")
-CHANNEL_ID = int(os.environ.get("CHANNEL_ID"))
+DISCORD_TOKEN = os.environ.get("DISCORD_TOKEN", "")
+CHANNEL_ID = int(os.environ.get("CHANNEL_ID", "0"))
+EBAY_APP_ID = os.environ.get("EBAY_APP_ID", "")
 
 KEYWORDS = [
-    # Nintendo portatili
     "nintendo 3ds xl",
     "nintendo 3ds",
     "nintendo 2ds xl",
@@ -20,7 +20,6 @@ KEYWORDS = [
     "nintendo dsi",
     "nintendo dsi xl",
     "nintendo switch lite",
-    # Giochi Pokemon
     "pokemon heartgold",
     "pokemon soulsilver",
     "pokemon platino",
@@ -36,13 +35,11 @@ KEYWORDS = [
     "pokemon zaffiro alpha",
 ]
 
-# Prodotti che ci interessano — deve esserci almeno una di queste parole nel titolo
 PAROLE_VALIDE = [
     "nintendo", "3ds", "2ds", "dsi", "ds lite",
     "pokemon", "pokémon", "switch lite"
 ]
 
-# Parole che indicano che è SOLO un accessorio senza console
 SOLO_ACCESSORIO = [
     "solo custodia", "solo cover", "solo cavo", "solo caricatore",
     "solo pellicola", "solo scatola", "scatola vuota", "solo manuale"
@@ -56,21 +53,16 @@ intents.message_content = True
 client = discord.Client(intents=intents)
 offerte_viste = set()
 
-def è_offerta_valida(titolo):
+def e_offerta_valida(titolo):
     titolo_lower = titolo.lower()
-    # Escludi solo se è CHIARAMENTE solo un accessorio
     for parola in SOLO_ACCESSORIO:
         if parola in titolo_lower:
             return False
-    # Deve contenere almeno una parola valida
     for parola in PAROLE_VALIDE:
         if parola in titolo_lower:
             return True
     return False
 
-# ========================
-# VINTED
-# ========================
 def cerca_vinted(keyword):
     risultati = []
     headers = {
@@ -86,7 +78,7 @@ def cerca_vinted(keyword):
         for item in items[:8]:
             try:
                 titolo = item.select_one("[data-testid='description-title']").text.strip()
-                if not è_offerta_valida(titolo):
+                if not e_offerta_valida(titolo):
                     continue
                 prezzo_text = item.select_one("[data-testid='price-text']").text.strip()
                 prezzo = float(prezzo_text.replace("€","").replace(",",".").strip())
@@ -94,7 +86,6 @@ def cerca_vinted(keyword):
                 link = "https://www.vinted.it" + link_tag["href"]
                 img_tag = item.select_one("img")
                 immagine = img_tag["src"] if img_tag and "src" in img_tag.attrs else None
-                # Prova a prendere condizione
                 condizione_tag = item.select_one("[data-testid='item-condition']")
                 condizione = condizione_tag.text.strip() if condizione_tag else "Non specificata"
                 item_id = "vinted_" + link
@@ -116,9 +107,6 @@ def cerca_vinted(keyword):
         print(f"Errore Vinted: {e}")
     return risultati
 
-# ========================
-# SUBITO.IT
-# ========================
 def cerca_subito(keyword):
     risultati = []
     headers = {
@@ -135,7 +123,7 @@ def cerca_subito(keyword):
                 if not titolo_tag:
                     continue
                 titolo = titolo_tag.text.strip()
-                if not è_offerta_valida(titolo):
+                if not e_offerta_valida(titolo):
                     continue
                 prezzo_tag = item.select_one("[class*='price']")
                 if not prezzo_tag:
@@ -171,9 +159,60 @@ def cerca_subito(keyword):
         print(f"Errore Subito: {e}")
     return risultati
 
-# ========================
-# NOTIFICA DISCORD
-# ========================
+def cerca_ebay(keyword):
+    risultati = []
+    if not EBAY_APP_ID:
+        return risultati
+    url = (
+        f"https://svcs.ebay.com/services/search/FindingService/v1"
+        f"?OPERATION-NAME=findItemsByKeywords"
+        f"&SERVICE-VERSION=1.0.0"
+        f"&SECURITY-APPNAME={EBAY_APP_ID}"
+        f"&RESPONSE-DATA-FORMAT=JSON"
+        f"&keywords={keyword.replace(' ', '+')}"
+        f"&paginationInput.entriesPerPage=10"
+        f"&itemFilter(0).name=MaxPrice&itemFilter(0).value={PREZZO_MAX}"
+        f"&itemFilter(1).name=Currency&itemFilter(1).value=EUR"
+        f"&itemFilter(2).name=ListingCountry&itemFilter(2).value=IT"
+        f"&sortOrder=StartTimeNewest"
+    )
+    try:
+        r = requests.get(url, timeout=15)
+        data = r.json()
+        items = (
+            data.get("findItemsByKeywordsResponse", [{}])[0]
+            .get("searchResult", [{}])[0]
+            .get("item", [])
+        )
+        for item in items:
+            try:
+                titolo = item["title"][0]
+                if not e_offerta_valida(titolo):
+                    continue
+                prezzo = float(item["sellingStatus"][0]["currentPrice"][0]["__value__"])
+                link = item["viewItemURL"][0]
+                item_id = "ebay_" + item["itemId"][0]
+                condizione_list = item.get("condition", [{}])
+                condizione = condizione_list[0].get("conditionDisplayName", ["Non specificata"])[0] if condizione_list else "Non specificata"
+                immagine = item.get("galleryURL", [None])[0]
+                if item_id not in offerte_viste and prezzo <= PREZZO_MAX:
+                    risultati.append({
+                        "titolo": titolo,
+                        "prezzo": prezzo,
+                        "link": link,
+                        "id": item_id,
+                        "fonte": "eBay",
+                        "colore": 0xe53238,
+                        "immagine": immagine,
+                        "condizione": condizione,
+                        "descrizione": ""
+                    })
+            except:
+                continue
+    except Exception as e:
+        print(f"Errore eBay: {e}")
+    return risultati
+
 async def manda_notifica(canale, offerta):
     embed = discord.Embed(
         title=f"🎮 {offerta['titolo'][:200]}",
@@ -191,20 +230,18 @@ async def manda_notifica(canale, offerta):
     embed.set_footer(text=f"DealsBot • {time.strftime('%d/%m/%Y %H:%M')}")
     await canale.send(embed=embed)
 
-# ========================
-# LOOP PRINCIPALE
-# ========================
 async def monitor_offerte():
     await client.wait_until_ready()
     canale = client.get_channel(CHANNEL_ID)
     print(f"✅ Bot avviato! Canale: {canale}")
-    await canale.send("🤖 **DealsBot v2 attivo!** Monitoraggio su Vinted + Subito.it • Ogni 3 minuti")
+    await canale.send("🤖 **DealsBot v3 attivo!** Monitoraggio su Vinted + Subito.it + eBay • Ogni 3 minuti")
 
     while not client.is_closed():
         tutte_offerte = []
         for keyword in KEYWORDS:
             tutte_offerte += cerca_vinted(keyword)
             tutte_offerte += cerca_subito(keyword)
+            tutte_offerte += cerca_ebay(keyword)
             await asyncio.sleep(2)
 
         nuove = 0
